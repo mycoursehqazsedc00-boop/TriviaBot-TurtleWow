@@ -26,7 +26,7 @@ TRIVIA_QUESTION_TIMEOUT = 45;  -- Default seconds per question (overridden by TR
 TRIVIA_QUESTION_TIMEWARN = 25; -- Legacy fallback
 TRIVIA_WARN_REMAINING = 15;    -- Computed remaining seconds announced by QUESTION_WARN
 
-TRIVIA_VERSION = "1.4";
+TRIVIA_VERSION = "1.5";
 
 NEW_TRIVIA_CHANNEL = nil;
 
@@ -88,6 +88,9 @@ end
 
 -- Client mod feature detection (checked at PLAYER_LOGIN)
 HAS_XP3 = false;
+XP3_TAG = nil;
+HAS_CAPI = false;
+TRIVIA_PLAYER_CLASSES = {};
 
 -- Reusable buffers & hoisted constants (zero hot-path allocations)
 local levRow0 = {};
@@ -222,6 +225,9 @@ function Trivia_EnsureConfig()
 	if (TRIVIA_CONFIG.notifyTaskbar == nil) then
 		TRIVIA_CONFIG.notifyTaskbar = false;
 	end
+	if (TRIVIA_CONFIG.pfuiSkin == nil) then
+		TRIVIA_CONFIG.pfuiSkin = true;
+	end
 	if (TRIVIA_CONFIG.autoPauseCombat == nil) then
 		TRIVIA_CONFIG.autoPauseCombat = true;
 	end
@@ -303,8 +309,69 @@ local function Trivia_IsBotMessage(msg)
 	return false;
 end
 
-local function Trivia_HandleIncomingChat(player, msg)
+local function Trivia_CachePlayerClass(player, guid)
+	if (not player or player == "") then return; end
+	if (TRIVIA_PLAYER_CLASSES[player]) then return; end
+
+	if (HAS_CAPI) then
+		if (guid and guid ~= "" and type(GetPlayerInfoByGUID) == "function") then
+			local _, engClass = GetPlayerInfoByGUID(guid);
+			if (engClass and engClass ~= "") then
+				TRIVIA_PLAYER_CLASSES[player] = engClass;
+				return;
+			end
+		end
+		if (type(C_PlayerCache) == "table" and type(C_PlayerCache.GetPlayerInfoByName) == "function") then
+			local _, engClass = C_PlayerCache.GetPlayerInfoByName(player);
+			if (engClass and engClass ~= "") then
+				TRIVIA_PLAYER_CLASSES[player] = engClass;
+				return;
+			end
+		end
+	end
+
+	-- Minimal O(1) Vanilla fallback for self/current target
+	if (UnitName("player") == player) then
+		local _, engClass = UnitClass("player");
+		if (engClass and engClass ~= "") then
+			TRIVIA_PLAYER_CLASSES[player] = engClass;
+		end
+	elseif (UnitExists("target") and UnitIsPlayer("target") and UnitName("target") == player) then
+		local _, engClass = UnitClass("target");
+		if (engClass and engClass ~= "") then
+			TRIVIA_PLAYER_CLASSES[player] = engClass;
+		end
+	end
+end
+
+function Trivia_FormatColoredName(player, fallbackColor)
+	if (not player) then return ""; end
+	local engClass = TRIVIA_PLAYER_CLASSES[player];
+	if (not engClass and HAS_CAPI and type(C_PlayerCache) == "table" and type(C_PlayerCache.GetPlayerInfoByName) == "function") then
+		local _, c = C_PlayerCache.GetPlayerInfoByName(player);
+		if (c and c ~= "") then
+			engClass = c;
+			TRIVIA_PLAYER_CLASSES[player] = c;
+		end
+	end
+	if (engClass) then
+		if (HAS_CAPI and type(C_ClassColor) == "table" and type(C_ClassColor.GetClassColor) == "function") then
+			local cObj = C_ClassColor.GetClassColor(engClass);
+			if (cObj and cObj.WrapTextInColorCode) then
+				return cObj:WrapTextInColorCode(player);
+			end
+		end
+		if (type(RAID_CLASS_COLORS) == "table" and RAID_CLASS_COLORS[engClass]) then
+			local c = RAID_CLASS_COLORS[engClass];
+			return string.format("|cff%02x%02x%02x%s|r", math.floor((c.r or 1) * 255 + 0.5), math.floor((c.g or 1) * 255 + 0.5), math.floor((c.b or 1) * 255 + 0.5), player);
+		end
+	end
+	return (fallbackColor or WHITE) .. player .. "|r";
+end
+
+local function Trivia_HandleIncomingChat(player, msg, guid)
 	if (not TRIVIA_ENABLED or not msg or not player) then return; end
+	Trivia_CachePlayerClass(player, guid);
 	local cleanMsg = Trivia_StripTranslatePrefix(msg);
 	if (Trivia_IsBotMessage(cleanMsg)) then return; end
 
@@ -323,8 +390,21 @@ function Trivia_OnEvent(event)
 		end
 	elseif (event == "PLAYER_LOGIN") then
 		HAS_XP3 = pcall(UnitXP, "nop", "nop");
+		if (HAS_XP3) then
+			local okTag, tag = pcall(UnitXP, "version", "tag");
+			if (okTag and type(tag) == "string" and tag ~= "") then
+				XP3_TAG = tag;
+			end
+		end
+		HAS_CAPI = (CLASSIC_API_VERSION ~= nil);
 		if (not TRIVIA_LOADED) then
 			Trivia_Initialize();
+		end
+		if (Trivia_RegisterInterfaceOptions) then
+			Trivia_RegisterInterfaceOptions();
+		end
+		if (Trivia_ApplyPfUISkin) then
+			Trivia_ApplyPfUISkin();
 		end
 		Trivia_UpdateToggleButton();
 		if (Trivia_RefreshOptionsFrame) then
@@ -344,14 +424,16 @@ function Trivia_OnEvent(event)
 		local channel = arg9;
 		if (TRIVIA_ENABLED and TRIVIA_CHANNEL and msg and player and channel) then
 			if (string.lower(channel) == string.lower(TRIVIA_CHANNEL)) then
-				Trivia_HandleIncomingChat(player, msg);
+				local guid = (HAS_CAPI and type(GetCurrentChatGUID) == "function") and GetCurrentChatGUID() or nil;
+				Trivia_HandleIncomingChat(player, msg, guid);
 			end
 		end
 	elseif (event == "CHAT_MSG_SAY" or event == "CHAT_MSG_GUILD" or event == "CHAT_MSG_RAID" or event == "CHAT_MSG_RAID_LEADER" or event == "CHAT_MSG_PARTY") then
 		local msg = arg1;
 		local player = arg2;
 		if (TRIVIA_ENABLED and msg and player and Trivia_IsActiveChannelEvent(event)) then
-			Trivia_HandleIncomingChat(player, msg);
+			local guid = (HAS_CAPI and type(GetCurrentChatGUID) == "function") and GetCurrentChatGUID() or nil;
+			Trivia_HandleIncomingChat(player, msg, guid);
 		end
 	elseif (event == "RETRY_CHANNEL_CHANGE") then
 		Trivia_ChangeChannel();
@@ -782,6 +864,8 @@ function Trivia_Command(cmd)
 		if (Trivia_RefreshOptionsFrame) then Trivia_RefreshOptionsFrame(); end
 	elseif (sub == "score" or sub == "scores") then
 		Trivia_ReportScores();
+	elseif (sub == "copy") then
+		Trivia_CopyStandings();
 	elseif (sub == "round") then
 		if (not arg) then
 			local rStr = (TRIVIA_CONFIG.roundLimit == 0) and "Endless" or (TRIVIA_CONFIG.roundLimit .. " questions");
@@ -910,8 +994,26 @@ function Trivia_Command(cmd)
 		Trivia_EnsureConfig();
 		TRIVIA_CONFIG.notifyTaskbar = not TRIVIA_CONFIG.notifyTaskbar;
 		local notifyStr = TRIVIA_CONFIG.notifyTaskbar and (GREEN .. "ENABLED" .. WHITE) or (RED .. "DISABLED" .. WHITE);
-		Trivia_ConsoleMessage("UnitXP SP3 taskbar notification on answer: " .. notifyStr .. ".");
+		Trivia_ConsoleMessage("Taskbar flash notification on answer: " .. notifyStr .. ".");
 		if (Trivia_RefreshOptionsFrame) then Trivia_RefreshOptionsFrame(); end
+	elseif (sub == "skin" or sub == "pfui") then
+		Trivia_EnsureConfig();
+		if (arg == "on") then
+			TRIVIA_CONFIG.pfuiSkin = true;
+		elseif (arg == "off") then
+			TRIVIA_CONFIG.pfuiSkin = false;
+		else
+			TRIVIA_CONFIG.pfuiSkin = not TRIVIA_CONFIG.pfuiSkin;
+		end
+		if (TRIVIA_CONFIG.pfuiSkin) then
+			if (Trivia_ApplyPfUISkin) then
+				Trivia_ApplyPfUISkin();
+			end
+			Trivia_UpdateToggleButton();
+			Trivia_ConsoleMessage("pfUI skin is now " .. GREEN .. "ENABLED" .. WHITE .. ".");
+		else
+			Trivia_ConsoleMessage("pfUI skin is now " .. RED .. "DISABLED" .. WHITE .. ". Type " .. CYAN .. "/reload" .. WHITE .. " to restore stock Vanilla frames.");
+		end
 	elseif (sub == "qlist") then
 		Trivia_ConsoleMessage("Unified question pack: " .. YELLOW .. "warcraft" .. WHITE .. " (" .. Trivia_GetSetQuestionCount("warcraft") .. " Turtle WoW & pre-TBC Warcraft questions).");
 	elseif (sub == "channel") then
@@ -948,14 +1050,38 @@ function Trivia_Command(cmd)
 	end
 end
 
+local function Trivia_FormatCapiVersion()
+	if (type(CLASSIC_API_VERSION) ~= "number") then
+		return nil;
+	end
+	if (CLASSIC_API_VERSION >= 99999999) then
+		return "dev";
+	end
+	local major = math.floor(CLASSIC_API_VERSION / 10000);
+	local minor = math.mod(math.floor(CLASSIC_API_VERSION / 100), 100);
+	local patch = math.mod(CLASSIC_API_VERSION, 100);
+	return string.format("v%d.%d.%d", major, minor, patch);
+end
+
 function Trivia_PrintMemoryStatus()
 	local qCount = Trivia_GetSetQuestionCount("warcraft");
 	local onUpdateState = (Trivia and Trivia:IsShown()) and (GREEN .. "ACTIVE" .. WHITE) or (GREY .. "IDLE (0 CPU)" .. WHITE);
 	Trivia_ConsoleMessage("Pack: " .. YELLOW .. "Warcraft & Turtle WoW (" .. qCount .. " Qs)" .. WHITE .. " | OnUpdate: " .. onUpdateState);
+	local capiStr = HAS_CAPI and (GREEN .. (Trivia_FormatCapiVersion() or "On") .. WHITE) or (GREY .. "Off" .. WHITE);
+	local xpStr = HAS_XP3 and (GREEN .. (XP3_TAG or "On") .. WHITE) or (GREY .. "Off" .. WHITE);
+	local pfStr = Trivia_UsePfUISkin() and (GREEN .. "Active" .. WHITE) or (GREY .. "Off" .. WHITE);
+	Trivia_ConsoleMessage("Mods: ClassicAPI " .. capiStr .. " | UnitXP " .. xpStr .. " | pfUI Skin " .. pfStr);
 	if (type(UpdateAddOnMemoryUsage) == "function" and type(GetAddOnMemoryUsage) == "function") then
 		UpdateAddOnMemoryUsage();
 		local mem = GetAddOnMemoryUsage("TriviaBot-TurtleWow") or 0;
 		Trivia_ConsoleMessage("Addon Memory: " .. GREEN .. math.floor(mem + 0.5) .. " KB" .. WHITE .. " (1 flat array, 0 sub-tables, 0 hash tables)");
+	end
+	if (type(C_AddOnProfiler) == "table" and type(C_AddOnProfiler.GetAddOnMetric) == "function" and type(Enum) == "table" and type(Enum.AddOnProfilerMetric) == "table") then
+		local m = Enum.AddOnProfilerMetric;
+		local recent = C_AddOnProfiler.GetAddOnMetric("TriviaBot-TurtleWow", m.RecentAverageTime) or 0;
+		local sess = C_AddOnProfiler.GetAddOnMetric("TriviaBot-TurtleWow", m.SessionAverageTime) or 0;
+		local peak = C_AddOnProfiler.GetAddOnMetric("TriviaBot-TurtleWow", m.PeakTime) or 0;
+		Trivia_ConsoleMessage(string.format("CPU Profiler: recent %.3f ms/tick | avg %.3f ms/tick | peak %.3f ms", recent, sess, peak));
 	end
 end
 
@@ -972,8 +1098,8 @@ function Trivia_Help()
 	Trivia_ConsoleMessage(CYAN .. "/trivia disable | enable" .. WHITE .. " - Hide or show the Trivia button.");
 	Trivia_ConsoleMessage(CYAN .. "/trivia button reset" .. WHITE .. " - Reset the moveable button to top-center.");
 	Trivia_ConsoleMessage(CYAN .. "/trivia channel [SAY|PARTY|RAID|GUILD|<channel>]" .. WHITE .. " - Set trivia chat channel.");
-	Trivia_ConsoleMessage(CYAN .. "/trivia choices" .. WHITE .. " - Toggle A/B/C/D multiple-choice options on/off.");
-	Trivia_ConsoleMessage(CYAN .. "/trivia skip | shuffle | clear | score | mem" .. WHITE .. " - Skip, shuffle, clear, scores, or memory status.");
+	Trivia_ConsoleMessage(CYAN .. "/trivia choices | skin [on|off]" .. WHITE .. " - Toggle A/B/C/D options or pfUI skin.");
+	Trivia_ConsoleMessage(CYAN .. "/trivia skip | shuffle | clear | score | copy | mem" .. WHITE .. " - Skip, shuffle, clear, scores, copy, or status.");
 end
 
 -------------------------------------------------------------------------------
@@ -1174,6 +1300,22 @@ function Trivia_CycleQuestionSet()
 	Trivia_LoadQuestionSet(nextSet, false, true);
 end
 
+function Trivia_UsePfUISkin()
+	return (TRIVIA_CONFIG and TRIVIA_CONFIG.pfuiSkin ~= false and type(pfUI) == "table" and type(pfUI.api) == "table");
+end
+
+function Trivia_ApplyToggleButtonPfUISkin()
+	if (not TriviaBotToggleButton or TriviaBotToggleButton._pfuiSkinned) then return; end
+	if (not Trivia_UsePfUISkin() or type(pfUI.api.CreateBackdrop) ~= "function") then return; end
+	local ok = pcall(pfUI.api.CreateBackdrop, TriviaBotToggleButton, nil, true);
+	if (ok) then
+		TriviaBotToggleButton._pfuiSkinned = true;
+		if (pfUI.font_default and TriviaBotToggleButton.text and TriviaBotToggleButton.text.SetFont) then
+			pcall(TriviaBotToggleButton.text.SetFont, TriviaBotToggleButton.text, pfUI.font_default, 10, "OUTLINE");
+		end
+	end
+end
+
 function Trivia_CreateToggleButton()
 	if (TriviaBotToggleButton) then
 		return;
@@ -1271,6 +1413,8 @@ function Trivia_CreateToggleButton()
 	btn:SetScript("OnLeave", function()
 		GameTooltip:Hide();
 	end);
+
+	Trivia_ApplyToggleButtonPfUISkin();
 end
 
 function Trivia_ShowButtonTooltip(frame)
@@ -1347,6 +1491,7 @@ function Trivia_UpdateToggleButton()
 		return;
 	end
 
+	Trivia_ApplyToggleButtonPfUISkin();
 	TriviaBotToggleButton:Show();
 	local lockTag = TRIVIA_CONFIG.locked and (GREY .. " [L]" .. WHITE) or "";
 	if (TRIVIA_ENABLED) then
@@ -1370,7 +1515,12 @@ function Trivia_UpdateToggleButton()
 	else
 		lastTimerSecond = -1;
 		TriviaBotToggleButton.text:SetText(WHITE .. "Trivia: " .. RED .. "OFF" .. lockTag);
-		TriviaBotToggleButton:SetBackdropBorderColor(0.6, 0.6, 0.6, 1.0);
+		if (TriviaBotToggleButton._pfuiSkinned and type(pfUI) == "table" and pfUI.api and type(pfUI.api.GetStringColor) == "function" and type(pfUI_config) == "table" and pfUI_config.appearance and pfUI_config.appearance.border) then
+			local er, eg, eb, ea = pfUI.api.GetStringColor(pfUI_config.appearance.border.color);
+			TriviaBotToggleButton:SetBackdropBorderColor(er or 0.2, eg or 0.2, eb or 0.2, ea or 1.0);
+		else
+			TriviaBotToggleButton:SetBackdropBorderColor(0.6, 0.6, 0.6, 1.0);
+		end
 	end
 end
 
@@ -1613,8 +1763,23 @@ function Trivia_Trim(s)
 	return trimmed or "";
 end
 
+local function Trivia_StripHyperlinks(s)
+	if (not s or s == "") then return ""; end
+	if (HAS_CAPI and type(C_StringUtil) == "table" and type(C_StringUtil.StripHyperlinks) == "function") then
+		return C_StringUtil.StripHyperlinks(s);
+	end
+	s = string.gsub(s, "|c%x%x%x%x%x%x%x%x", "");
+	s = string.gsub(s, "|r", "");
+	s = string.gsub(s, "|H[^|]*|h(.-)|h", "%1");
+	s = string.gsub(s, "|T[^|]*|t", "");
+	s = string.gsub(s, "|A[^|]*|a", "");
+	s = string.gsub(s, "||", "|");
+	return s;
+end
+
 function Trivia_NormalizeText(s)
 	if (not s) then return ""; end
+	s = Trivia_StripHyperlinks(s);
 	s = string.lower(s);
 	-- Replace punctuation with spaces or empty string
 	s = string.gsub(s, "['\"`]", "");
@@ -1873,8 +2038,12 @@ function Trivia_CheckAnswer(player, msg)
 
 		Trivia_SendMessage("That is the correct answer, " .. player .. "! (" .. answerLabel .. ")");
 
-		if (HAS_XP3 and TRIVIA_CONFIG.notifyTaskbar) then
-			pcall(UnitXP, "notify", "taskbarIcon");
+		if (TRIVIA_CONFIG.notifyTaskbar) then
+			if (HAS_XP3) then
+				pcall(UnitXP, "notify", "taskbarIcon");
+			elseif (HAS_CAPI and type(FlashClientIcon) == "function") then
+				FlashClientIcon(true);
+			end
 		end
 
 		local timeTaken = GetTime() - TRIVIA_QUESTION_STARTTIME;
@@ -2002,6 +2171,47 @@ function Trivia_ReportScores()
 	if (TRIVIA_BEST_STREAK["count"] >= 2) then
 		Trivia_SendMessage("Best Streak: " .. TRIVIA_BEST_STREAK["holder"] .. " (" .. TRIVIA_BEST_STREAK["count"] .. " in a row)");
 	end
+end
+
+function Trivia_BuildStandingsClipboardText()
+	local list, count = Trivia_GetSortedStandings();
+	if (count == 0) then
+		return nil, 0;
+	end
+	local lines = {};
+	table.insert(lines, "TriviaBot-TurtleWoW Standings (" .. tostring(TRIVIA_CHANNEL) .. "):");
+	local i = 1;
+	while (i <= count and i <= 10) do
+		local rec = list[i];
+		local ess = (rec.score == 1) and "" or "s";
+		table.insert(lines, i .. ". " .. rec.player .. " - " .. rec.score .. " point" .. ess);
+		i = i + 1;
+	end
+	if (TRIVIA_TIME_RECORD and TRIVIA_TIME_RECORD["holder"] ~= "noone") then
+		table.insert(lines, "Fastest: " .. TRIVIA_TIME_RECORD["holder"] .. " (" .. TRIVIA_TIME_RECORD["time"] .. "s)");
+	end
+	if (TRIVIA_BEST_STREAK and TRIVIA_BEST_STREAK["count"] >= 2) then
+		table.insert(lines, "Best Streak: " .. TRIVIA_BEST_STREAK["holder"] .. " (" .. TRIVIA_BEST_STREAK["count"] .. "x)");
+	end
+	return table.concat(lines, "\n"), count;
+end
+
+function Trivia_CopyStandings()
+	local text, count = Trivia_BuildStandingsClipboardText();
+	if (not text) then
+		Trivia_ErrorMessage("No scores recorded yet to copy.");
+		return false;
+	end
+	if (type(CopyToClipboard) == "function") then
+		local bytes = CopyToClipboard(text, true) or 0;
+		if (bytes > 0) then
+			local shown = (count <= 10) and count or 10;
+			Trivia_ConsoleMessage("Copied Top " .. shown .. " standings to clipboard (" .. bytes .. " bytes).");
+			return true;
+		end
+	end
+	Trivia_ErrorMessage("Copy to clipboard requires ClassicAPI (CopyToClipboard).");
+	return false;
 end
 
 local function Trivia_SendRawChat(line, chatType, language, channel)

@@ -1,14 +1,16 @@
-# TriviaBot-TurtleWoW (v1.4 — Unified Warcraft & Turtle WoW Edition)
+# TriviaBot-TurtleWoW (v1.5 — Unified Warcraft & Turtle WoW Edition)
 
-> A lightweight, single-folder in-game chat trivia host for Vanilla WoW 1.12 and Turtle WoW featuring **1,299 curated questions** (Turtle WoW custom lore, geography, mechanics, stats & notable items + strictly pre-TBC `<= Dec 2006` Warcraft I–III & Vanilla WoW lore and geography), A/B/C/D multiple choice, fuzzy answer matching, Win Streaks, Round Mode, Auto-Pause in Combat, AFK Auto-Stop, and a Live Host Standings panel.
+> A lightweight, single-folder in-game chat trivia host for Vanilla WoW 1.12 and Turtle WoW featuring **1,299 curated questions** (Turtle WoW custom lore, geography, mechanics, stats & notable items + strictly pre-TBC `<= Dec 2006` Warcraft I–III & Vanilla WoW lore and geography), A/B/C/D multiple choice, fuzzy answer matching, Win Streaks, Round Mode, Auto-Pause in Combat, AFK Auto-Stop, optional ClassicAPI/UnitXP SP3 enhancements, optional `pfUI` skin sync, and a Live Host Standings panel.
 
 ## Client Mods Used
 
 | Mod | Purpose in this addon | Required? |
 |---|---|---|
-| **UnitXP SP3** | Optional taskbar icon flash notification (`UnitXP("notify", "taskbarIcon")`) when a player answers a question while `/trivia notify` is enabled | Optional |
+| **ClassicAPI** (`v1.25.2`) | Optional `C_StringUtil.StripHyperlinks` answer parsing, cross-faction class colors on Live Standings (`GetCurrentChatGUID`, `GetPlayerInfoByGUID`, `C_PlayerCache.GetPlayerInfoByName`, `C_ClassColor.GetClassColor`), `FlashClientIcon` taskbar fallback, `CopyToClipboard` standings export (`Copy` button & `/trivia copy`), `C_AddOnProfiler` CPU metrics in `/trivia mem`, and `InterfaceOptions_AddCategory` entry | Optional |
+| **UnitXP SP3** (`v94`) | Optional taskbar icon flash notification (`UnitXP("notify", "taskbarIcon")`) when a player answers correctly and version tag readout (`UnitXP("version", "tag")`) | Optional |
+| **pfUI** | Optional automatic 1px flat UI skin synchronization for the options window, Live Standings panel, buttons, sliders, checkboxes, and moveable toggle button (`/trivia skin`) | Optional |
 
-*(Runs in strict Vanilla-Safe Lua 5.0 mode and works completely without any client DLL mods.)*
+*(Runs in strict Vanilla-Safe Lua 5.0 mode and works completely without any client DLL mods or `pfUI`.)*
 
 ## Features
 
@@ -38,12 +40,17 @@
 
 ## What Was Added / Improved
 
+- **v1.5 (ClassicAPI v1.25.2 & pfUI Skin Sync):**
+  - Added hyperlink/color-code stripping in `Trivia_NormalizeText` via ClassicAPI `C_StringUtil.StripHyperlinks` (plus pure Lua 5.0 fallback) so Shift-Clicked item/spell links match answers cleanly.
+  - Added cross-faction Class Color rendering in the host **Live Standings** panel (`GetCurrentChatGUID`, `GetPlayerInfoByGUID`, `C_PlayerCache.GetPlayerInfoByName`, `C_ClassColor.GetClassColor`, plus `UnitClass` fallback for self/target).
+  - Added `Copy` button on the Live Standings panel and `/trivia copy` via ClassicAPI `CopyToClipboard`, `FlashClientIcon` taskbar flash fallback when `UnitXP SP3` is absent, `C_AddOnProfiler` CPU metrics + `UnitXP("version", "tag")` in `/trivia mem`, and an `Esc -> AddOn Options` launcher via `InterfaceOptions_AddCategory`.
+  - Added automatic zero-touch **pfUI** 1px flat skin synchronization across `TriviaBotOptionsFrame`, `TriviaBotStandingsPanel`, controls, and `TriviaBotToggleButton` (toggleable via `/trivia skin [on|off]`).
 - **v1.4 (Unified Warcraft & Turtle WoW Expansion):**
   - Removed `Geography` and `Normal` non-Warcraft packs and merged `Turtle` + `WoW` into a single packed file (`WarcraftQuestions.lua`) inside `TriviaBot-TurtleWow`.
   - Added **130 new curated questions** covering Turtle WoW 1.17.2+/1.18 mechanics, stats, and iconic items, Turtle WoW custom lore & geography, and pre-TBC (`<= Dec 2006`) Warcraft lore & Azeroth geography (`1,299` unique questions total).
   - Simplified the Settings Menu (`655x500`) by removing the obsolete multi-pack selector grid and automatically migrating any saved legacy `TRIVIA_QLIST` to `"warcraft"`.
 - **v1.3 (Ultra-Low-Memory Architecture & Host QoL):**
-  - Converted question data to `LoadOnDemand: 1` packed tab-delimited strings (zero sub-tables, zero duplicate copies, 0 KB question data at login).
+  - Converted question data to flat packed tab-delimited strings (zero sub-tables, zero duplicate copies, single array in `WarcraftQuestions.lua`).
   - Added zero-CPU idle mode (hidden `Trivia` frame detaches `OnUpdate` and unregisters `CHAT_MSG_*` when stopped; single-channel event registration while running) and hoisted reusable buffers.
   - Added Win Streak tracking, Round Mode (`/trivia round`, `/trivia target`), Auto-Pause in Combat (`/trivia combat` + `/trivia pause`/`resume`), AFK Auto-Stop (`/trivia afk`), embedded Live Standings panel, and `/trivia mem`.
   - Fixed Vanilla-unsupported `EditBox:HasFocus()`, idle `"score"` auto-whispers, frozen Options timer when toggle button is hidden, premature channel leave on protected keywords, and `/trivia shuffle` mid-question state.
@@ -58,9 +65,9 @@
 - `/trivia combat [on|off]` — Toggle auto-pause when entering combat (default `on`).
 - `/trivia timer <10-180>` | `/trivia warn <0-60>` | `/trivia delay <3-30>` | `/trivia report <0-20>` — Configure timers and report frequency.
 - `/trivia channel [SAY|PARTY|RAID|GUILD|<channel>]` — Set active trivia channel.
-- `/trivia choices` — Toggle A/B/C/D multiple-choice options.
-- `/trivia lock` | `/trivia unlock` | `/trivia disable` | `/trivia enable` | `/trivia button reset` — Manage moveable button.
-- `/trivia skip` | `/trivia shuffle` | `/trivia clear` | `/trivia score` | `/trivia mem` | `/trivia help` — Game actions & memory status.
+- `/trivia choices | skin [on|off]` — Toggle A/B/C/D multiple-choice options or `pfUI` skin sync.
+- `/trivia lock | unlock` | `/trivia disable` | `/trivia enable` | `/trivia button reset` — Manage moveable button.
+- `/trivia skip` | `/trivia shuffle` | `/trivia clear` | `/trivia score` | `/trivia copy` | `/trivia mem` | `/trivia help` — Game actions, clipboard export & memory/CPU status.
 
 ## Credits & License
 

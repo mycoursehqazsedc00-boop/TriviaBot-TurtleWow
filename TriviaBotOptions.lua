@@ -59,6 +59,10 @@ local function Trivia_CreateTimerSlider(parent, name, title, minVal, maxVal, ste
 		end
 	end);
 
+	if (parent.skinSliders) then
+		table.insert(parent.skinSliders, slider);
+	end
+
 	if (stepBtnDelta and stepBtnDelta > 0) then
 		local minusBtn = CreateFrame("Button", name .. "MinusBtn", parent, "UIPanelButtonTemplate");
 		minusBtn:SetWidth(30);
@@ -85,6 +89,11 @@ local function Trivia_CreateTimerSlider(parent, name, title, minVal, maxVal, ste
 			local nextVal = math.floor(s:GetValue() + 0.5) + this.delta;
 			s:SetValue(nextVal);
 		end);
+
+		if (parent.skinButtons) then
+			table.insert(parent.skinButtons, minusBtn);
+			table.insert(parent.skinButtons, plusBtn);
+		end
 	end
 
 	return slider;
@@ -107,6 +116,9 @@ local function Trivia_CreateCheckOption(parent, name, label, x, y, onClickFn)
 			this.onClickFn(checked);
 		end
 	end);
+	if (parent.skinCheckboxes) then
+		table.insert(parent.skinCheckboxes, cb);
+	end
 	return cb;
 end
 
@@ -138,6 +150,11 @@ local function Trivia_CreateCompactStepper(parent, name, label, x, y, stepDelta,
 		setFn((getFn() or 0) + stepDelta);
 	end);
 
+	if (parent.skinButtons) then
+		table.insert(parent.skinButtons, minusBtn);
+		table.insert(parent.skinButtons, plusBtn);
+	end
+
 	return valFS;
 end
 
@@ -148,6 +165,9 @@ function Trivia_CreateOptionsFrame()
 	Trivia_EnsureConfig();
 
 	local f = CreateFrame("Frame", "TriviaBotOptionsFrame", UIParent);
+	f.skinButtons = {};
+	f.skinSliders = {};
+	f.skinCheckboxes = {};
 	f:SetWidth(655);
 	f:SetHeight(500);
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 20);
@@ -187,6 +207,7 @@ function Trivia_CreateOptionsFrame()
 
 	local closeBtn = CreateFrame("Button", "TriviaBotOptionsCloseBtn", f, "UIPanelCloseButton");
 	closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6);
+	f.closeBtn = closeBtn;
 
 	-- Live status bar
 	local statusFS = f:CreateFontString("TriviaBotOptionsStatusText", "OVERLAY", "GameFontHighlightSmall");
@@ -202,7 +223,9 @@ function Trivia_CreateOptionsFrame()
 	local cIdx = 1;
 	while (cIdx <= table.getn(CHANNEL_BUTTON_DEFS)) do
 		local ch = CHANNEL_BUTTON_DEFS[cIdx];
-		channelButtons[ch] = Trivia_CreateChannelButton(f, ch, 22 + (cIdx - 1) * 62, -80, 58);
+		local chBtn = Trivia_CreateChannelButton(f, ch, 22 + (cIdx - 1) * 62, -80, 58);
+		channelButtons[ch] = chBtn;
+		table.insert(f.skinButtons, chBtn);
 		cIdx = cIdx + 1;
 	end
 
@@ -242,6 +265,7 @@ function Trivia_CreateOptionsFrame()
 			Trivia_Command("channel " .. string.lower(ch));
 		end
 	end);
+	table.insert(f.skinButtons, joinBtn);
 
 	-- Section 2: Question Timers
 	Trivia_CreateSectionHeader(f, "2. Timers & Pace", 22, -114);
@@ -412,24 +436,52 @@ function Trivia_CreateOptionsFrame()
 	resetPosBtn:SetScript("OnClick", function()
 		Trivia_Command("button reset");
 	end);
+	table.insert(f.skinButtons, resetPosBtn);
 
 	local scoresBtn = CreateFrame("Button", "TriviaOptScoresBtn", board, "UIPanelButtonTemplate");
-	scoresBtn:SetWidth(84);
+	scoresBtn:SetWidth(64);
 	scoresBtn:SetHeight(24);
-	scoresBtn:SetPoint("BOTTOMLEFT", board, "BOTTOMLEFT", 12, 12);
+	scoresBtn:SetPoint("BOTTOMLEFT", board, "BOTTOMLEFT", 10, 12);
 	scoresBtn:SetText("Announce");
 	scoresBtn:SetScript("OnClick", function()
 		Trivia_ReportScores();
 	end);
+	table.insert(f.skinButtons, scoresBtn);
+
+	local copyBtn = CreateFrame("Button", "TriviaOptCopyBtn", board, "UIPanelButtonTemplate");
+	copyBtn:SetWidth(52);
+	copyBtn:SetHeight(24);
+	copyBtn:SetPoint("LEFT", scoresBtn, "RIGHT", 5, 0);
+	copyBtn:SetText("Copy");
+	copyBtn:SetScript("OnClick", function()
+		Trivia_CopyStandings();
+	end);
+	copyBtn:SetScript("OnEnter", function()
+		GameTooltip:SetOwner(this, "ANCHOR_TOP");
+		GameTooltip:ClearLines();
+		GameTooltip:AddLine("Copy Standings", 1, 0.82, 0);
+		if (type(CopyToClipboard) == "function") then
+			GameTooltip:AddLine("Copies Top 10 and records to clipboard.", 1, 1, 1);
+		else
+			GameTooltip:AddLine("Requires ClassicAPI (CopyToClipboard).", 1, 0.4, 0.4);
+		end
+		GameTooltip:Show();
+	end);
+	copyBtn:SetScript("OnLeave", function()
+		GameTooltip:Hide();
+	end);
+	f.copyBtn = copyBtn;
+	table.insert(f.skinButtons, copyBtn);
 
 	local clearBtn = CreateFrame("Button", "TriviaOptClearBtn", board, "UIPanelButtonTemplate");
-	clearBtn:SetWidth(84);
+	clearBtn:SetWidth(50);
 	clearBtn:SetHeight(24);
-	clearBtn:SetPoint("BOTTOMRIGHT", board, "BOTTOMRIGHT", -12, 12);
+	clearBtn:SetPoint("LEFT", copyBtn, "RIGHT", 5, 0);
 	clearBtn:SetText("Clear");
 	clearBtn:SetScript("OnClick", function()
 		Trivia_Command("clear");
 	end);
+	table.insert(f.skinButtons, clearBtn);
 
 	-- Bottom Control Bar
 	local startStopBtn = CreateFrame("Button", "TriviaOptStartStopBtn", f, "UIPanelButtonTemplate");
@@ -440,6 +492,7 @@ function Trivia_CreateOptionsFrame()
 		Trivia_Toggle();
 	end);
 	f.startStopBtn = startStopBtn;
+	table.insert(f.skinButtons, startStopBtn);
 
 	local pauseBtn = CreateFrame("Button", "TriviaOptPauseBtn", f, "UIPanelButtonTemplate");
 	pauseBtn:SetWidth(94);
@@ -456,6 +509,7 @@ function Trivia_CreateOptionsFrame()
 		end
 	end);
 	f.pauseBtn = pauseBtn;
+	table.insert(f.skinButtons, pauseBtn);
 
 	local skipBtn = CreateFrame("Button", "TriviaOptSkipBtn", f, "UIPanelButtonTemplate");
 	skipBtn:SetWidth(86);
@@ -470,6 +524,7 @@ function Trivia_CreateOptionsFrame()
 			Trivia_ErrorMessage("Trivia is not running.");
 		end
 	end);
+	table.insert(f.skinButtons, skipBtn);
 
 	local shuffleBtn = CreateFrame("Button", "TriviaOptShuffleBtn", f, "UIPanelButtonTemplate");
 	shuffleBtn:SetWidth(94);
@@ -479,6 +534,9 @@ function Trivia_CreateOptionsFrame()
 	shuffleBtn:SetScript("OnClick", function()
 		Trivia_Command("shuffle");
 	end);
+	table.insert(f.skinButtons, shuffleBtn);
+
+	Trivia_ApplyPfUISkin();
 
 	return f;
 end
@@ -533,7 +591,8 @@ local function Trivia_RefreshStandingsPanel(f)
 			if (TRIVIA_STREAK_HOLDER == rec.player and TRIVIA_STREAK_COUNT >= 2) then
 				streakTag = " |cffff8800[" .. TRIVIA_STREAK_COUNT .. "x]|r";
 			end
-			row:SetText(rankColor .. i .. ". " .. rec.player .. "|r - |cff44ff44" .. rec.score .. "|r" .. streakTag);
+			local coloredPlayer = Trivia_FormatColoredName(rec.player, rankColor);
+			row:SetText(rankColor .. i .. ".|r " .. coloredPlayer .. " - |cff44ff44" .. rec.score .. "|r" .. streakTag);
 		elseif (i == 1 and count == 0) then
 			row:SetText("|cff888888No scores yet.|r");
 		else
@@ -544,19 +603,19 @@ local function Trivia_RefreshStandingsPanel(f)
 
 	-- Records & AFK counter
 	if (TRIVIA_TIME_RECORD and TRIVIA_TIME_RECORD["holder"] ~= "noone") then
-		f.boardSpeedText:SetText("Fastest: |cff00ffff" .. TRIVIA_TIME_RECORD["holder"] .. "|r (" .. TRIVIA_TIME_RECORD["time"] .. "s)");
+		f.boardSpeedText:SetText("Fastest: " .. Trivia_FormatColoredName(TRIVIA_TIME_RECORD["holder"], "|cff00ffff") .. " (" .. TRIVIA_TIME_RECORD["time"] .. "s)");
 	else
 		f.boardSpeedText:SetText("Fastest: |cff888888---|r");
 	end
 
 	if (TRIVIA_BEST_STREAK and TRIVIA_BEST_STREAK["count"] >= 2) then
-		f.boardStreakText:SetText("Best Streak: |cffff8800" .. TRIVIA_BEST_STREAK["holder"] .. "|r (" .. TRIVIA_BEST_STREAK["count"] .. "x)");
+		f.boardStreakText:SetText("Best Streak: " .. Trivia_FormatColoredName(TRIVIA_BEST_STREAK["holder"], "|cffff8800") .. " (" .. TRIVIA_BEST_STREAK["count"] .. "x)");
 	else
 		f.boardStreakText:SetText("Best Streak: |cff888888---|r");
 	end
 
 	if (TRIVIA_STREAK_HOLDER and TRIVIA_STREAK_COUNT >= 2) then
-		f.boardCurStreakText:SetText("Hot Streak: |cff44ff44" .. TRIVIA_STREAK_HOLDER .. "|r (" .. TRIVIA_STREAK_COUNT .. "x)");
+		f.boardCurStreakText:SetText("Hot Streak: " .. Trivia_FormatColoredName(TRIVIA_STREAK_HOLDER, "|cff44ff44") .. " (" .. TRIVIA_STREAK_COUNT .. "x)");
 	else
 		f.boardCurStreakText:SetText("Hot Streak: |cff888888---|r");
 	end
@@ -636,9 +695,20 @@ function Trivia_RefreshOptionsFrame()
 	local notifyTextFS = getglobal("TriviaOptNotifyCBText");
 	if (notifyTextFS) then
 		if (HAS_XP3) then
-			notifyTextFS:SetText("UnitXP SP3 taskbar flash");
+			notifyTextFS:SetText("Taskbar flash (UnitXP " .. (XP3_TAG or "SP3") .. ")");
+		elseif (HAS_CAPI) then
+			notifyTextFS:SetText("Taskbar flash (ClassicAPI)");
 		else
-			notifyTextFS:SetText("UnitXP SP3 flash (no DLL)");
+			notifyTextFS:SetText("Taskbar flash (no DLL)");
+		end
+	end
+
+	if (f.copyBtn) then
+		if (type(CopyToClipboard) == "function") then
+			f.copyBtn:Enable();
+			f.copyBtn:SetText("Copy");
+		else
+			f.copyBtn:SetText("|cff888888Copy|r");
 		end
 	end
 
@@ -667,4 +737,138 @@ function Trivia_ToggleOptionsFrame()
 	else
 		f:Show();
 	end
+end
+
+local interfaceOptionsRegistered = false;
+
+function Trivia_ApplyPfUISkin()
+	if (Trivia_ApplyToggleButtonPfUISkin) then
+		Trivia_ApplyToggleButtonPfUISkin();
+	end
+	if (not Trivia_UsePfUISkin or not Trivia_UsePfUISkin()) then return; end
+
+	local api = pfUI.api;
+	if (TriviaBotBlizzOpenBtn and not TriviaBotBlizzOpenBtn._pfuiSkinned and type(api.SkinButton) == "function") then
+		if (pcall(api.SkinButton, TriviaBotBlizzOpenBtn)) then
+			TriviaBotBlizzOpenBtn._pfuiSkinned = true;
+		end
+	end
+
+	local f = TriviaBotOptionsFrame;
+	if (not f) then return; end
+
+	if (not f._pfuiSkinned and type(api.CreateBackdrop) == "function") then
+		if (pcall(api.CreateBackdrop, f, nil, nil, 0.85)) then
+			f._pfuiSkinned = true;
+			if (type(api.CreateBackdropShadow) == "function") then
+				pcall(api.CreateBackdropShadow, f);
+			end
+		end
+	end
+
+	if (f.standingsPanel and not f.standingsPanel._pfuiSkinned and type(api.CreateBackdrop) == "function") then
+		if (pcall(api.CreateBackdrop, f.standingsPanel, nil, nil, 0.75)) then
+			f.standingsPanel._pfuiSkinned = true;
+		end
+	end
+
+	if (f.closeBtn and not f.closeBtn._pfuiSkinned and type(api.SkinCloseButton) == "function") then
+		if (pcall(api.SkinCloseButton, f.closeBtn, f, -6, -6)) then
+			f.closeBtn._pfuiSkinned = true;
+		end
+	end
+
+	if (f.customChannelBox and not f.customChannelBox._pfuiSkinned and type(api.CreateBackdrop) == "function") then
+		if (type(api.StripTextures) == "function") then
+			pcall(api.StripTextures, f.customChannelBox);
+		end
+		if (pcall(api.CreateBackdrop, f.customChannelBox, nil, true)) then
+			f.customChannelBox._pfuiSkinned = true;
+			f.customChannelBox:SetTextInsets(5, 5, 0, 0);
+		end
+	end
+
+	if (f.skinSliders and type(api.SkinSlider) == "function") then
+		local i = 1;
+		local n = table.getn(f.skinSliders);
+		while (i <= n) do
+			local sl = f.skinSliders[i];
+			if (sl and not sl._pfuiSkinned) then
+				if (pcall(api.SkinSlider, sl)) then
+					sl._pfuiSkinned = true;
+				end
+			end
+			i = i + 1;
+		end
+	end
+
+	if (f.skinButtons and type(api.SkinButton) == "function") then
+		local i = 1;
+		local n = table.getn(f.skinButtons);
+		while (i <= n) do
+			local btn = f.skinButtons[i];
+			if (btn and not btn._pfuiSkinned) then
+				if (pcall(api.SkinButton, btn)) then
+					btn._pfuiSkinned = true;
+				end
+			end
+			i = i + 1;
+		end
+	end
+
+	if (f.skinCheckboxes and type(api.SkinCheckbox) == "function") then
+		local i = 1;
+		local n = table.getn(f.skinCheckboxes);
+		while (i <= n) do
+			local cb = f.skinCheckboxes[i];
+			if (cb and not cb._pfuiSkinned) then
+				if (pcall(api.SkinCheckbox, cb, 22)) then
+					cb._pfuiSkinned = true;
+				end
+			end
+			i = i + 1;
+		end
+	end
+end
+
+function Trivia_RegisterInterfaceOptions()
+	if (interfaceOptionsRegistered) then return; end
+	if (type(InterfaceOptions_AddCategory) ~= "function") then return; end
+
+	local panel = CreateFrame("Frame", "TriviaBotBlizzOptionsPanel", UIParent);
+	panel.name = "TriviaBot-TurtleWoW";
+
+	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge");
+	title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -16);
+	title:SetText("TriviaBot-TurtleWoW v" .. TRIVIA_VERSION);
+
+	local desc = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight");
+	desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10);
+	desc:SetWidth(520);
+	desc:SetJustifyH("LEFT");
+	desc:SetText("Lightweight chat trivia host with 1,299 curated Turtle WoW & pre-TBC Warcraft questions, fuzzy matching, Win Streaks, Round Mode, and Live Standings.");
+
+	local openBtn = CreateFrame("Button", "TriviaBotBlizzOpenBtn", panel, "UIPanelButtonTemplate");
+	openBtn:SetWidth(220);
+	openBtn:SetHeight(26);
+	openBtn:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -18);
+	openBtn:SetText("Open Settings & Live Standings");
+	openBtn:SetScript("OnClick", function()
+		if (SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown()) then
+			SettingsPanel:Hide();
+		elseif (InterfaceOptionsFrame and InterfaceOptionsFrame.IsShown and InterfaceOptionsFrame:IsShown()) then
+			InterfaceOptionsFrame:Hide();
+		end
+		local f = Trivia_CreateOptionsFrame();
+		f:Show();
+	end);
+
+	if (Trivia_UsePfUISkin and Trivia_UsePfUISkin() and type(pfUI.api.SkinButton) == "function") then
+		if (pcall(pfUI.api.SkinButton, openBtn)) then
+			openBtn._pfuiSkinned = true;
+		end
+	end
+
+	InterfaceOptions_AddCategory(panel);
+	interfaceOptionsRegistered = true;
 end

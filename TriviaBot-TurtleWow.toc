@@ -1,9 +1,10 @@
 ## Interface: 11200
 ## Title: TriviaBot-TurtleWoW
-## Version: 1.4
+## Version: 1.5
 ## Notes: Lightweight single-folder trivia bot with 1,299 unified Turtle WoW & pre-TBC Warcraft (<= Dec 2006) questions covering lore, geography, mechanics, stats, and iconic items.
 ## Author: LizardBerry
 ## X-Credits: Roadblock (Nostalrius), Guri (Trollbane), Psy (Frostwolf)
+## OptionalDeps: !!!ClassicAPI, pfUI, WoWTranslate
 ## SavedVariables: TRIVIA_QLIST, TRIVIA_CHANNEL, TRIVIA_CONFIG
 
 TriviaBot-TurtleWow.lua
